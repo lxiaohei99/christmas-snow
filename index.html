@@ -49,7 +49,7 @@ iframe{position:absolute;display:block;inset:0;border:0;width:100%;height:100%;b
     fail('请用手机上的 Safari 或 Chrome 打开完整链接。',false);
     return;
   }
-  const size=21201775, chunk=262144, url='./present.bin', data=new Uint8Array(size);
+  const size=9754076, chunk=262144, url='./present-bda4ff39a1bc.bin', data=new Uint8Array(size);
   function reveal(){
     hint.textContent='礼物准备好了…';
 
@@ -111,7 +111,7 @@ iframe{position:absolute;display:block;inset:0;border:0;width:100%;height:100%;b
     }
   }
   async function open(){
-    const cacheId=new URL('./stored-937e2e95622a94f2',location.href).href;
+    const cacheId=new URL('./stored-5042a750748d0eb6',location.href).href;
     let cache;
     try{
       cache=await caches.open('christmas-snow-v1');
