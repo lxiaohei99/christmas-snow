@@ -49,18 +49,10 @@ iframe{position:absolute;display:block;inset:0;border:0;width:100%;height:100%;b
     fail('请用手机上的 Safari 或 Chrome 打开完整链接。',false);
     return;
   }
-  var req=new XMLHttpRequest();
-  req.open('GET','./present.bin',true);
-  req.responseType='arraybuffer';
-  req.timeout=240000;
-  req.onprogress=function(event){
-    if(event.lengthComputable&&event.total>0)hint.textContent='正在打开礼物 · '+Math.min(99,Math.round(100*event.loaded/event.total))+'%';
-  };
-  req.onerror=req.ontimeout=function(){fail(retryHint,true);};
-  req.onload=function(){
-    if(req.status!==200||!req.response||req.response.byteLength!==21201775){fail(retryHint,true);return;}
+  const size=21201775, chunk=524288, url='./present.bin', data=new Uint8Array(size);
+  function reveal(){
     hint.textContent='礼物准备好了…';
-    var data=new Uint8Array(req.response);
+
     var subtle=window.crypto.subtle;
     subtle.importKey('raw',decode(token),'AES-GCM',false,['decrypt']).then(function(key){
       return subtle.decrypt({name:'AES-GCM',iv:data.subarray(0,12)},key,data.subarray(12));
@@ -75,7 +67,66 @@ iframe{position:absolute;display:block;inset:0;border:0;width:100%;height:100%;b
       document.getElementById('landing').hidden=true;
     }).catch(function(){fail('礼物没有解锁。请重新扫码，或使用原来的完整链接。',false);});
   };
-  req.send();
+
+  let cursor=0,complete=0,failed=false;
+  const progress=new Array(Math.ceil(size/chunk)).fill(0);
+  function showProgress(){
+    if(failed||complete===size)return;
+    const n=progress.reduce((a,b)=>a+b,0);
+    hint.textContent='正在打开礼物 · '+Math.min(99,Math.floor(n*100/size))+'%';
+  }
+  function getPart(a,b){
+    return new Promise((resolve,reject)=>{
+      const req=new XMLHttpRequest();
+      req.open('GET',url,true);
+      req.setRequestHeader('Range','bytes='+a+'-'+(b-1));
+      req.responseType='arraybuffer';req.timeout=60000;
+      const j=a/chunk;
+      req.onprogress=e=>{progress[j]=Math.min(e.loaded,b-a);showProgress()};
+      req.onerror=req.onabort=req.ontimeout=reject;
+      req.onload=()=>{
+        if(failed||complete===size){resolve();return}
+        if(req.status===200&&req.response&&req.response.byteLength===size){
+          data.set(new Uint8Array(req.response));complete=size;resolve();return
+        }
+        if(req.status!==206||!req.response||req.response.byteLength!==b-a||
+           req.getResponseHeader('Content-Range')!=='bytes '+a+'-'+(b-1)+'/'+size){reject();return}
+        data.set(new Uint8Array(req.response),a);complete+=b-a;progress[j]=b-a;showProgress();resolve()
+      };
+      req.send()
+    })
+  }
+  async function load(a,b){
+    for(let attempt=0;attempt<5;attempt++){
+      if(failed||complete===size)return
+      try{await getPart(a,b);return}catch{
+        if(attempt===4)throw Error('loading')
+        await new Promise(ok=>setTimeout(ok,700*(attempt+1)))
+      }
+    }
+  }
+  async function worker(){
+    while(!failed&&cursor<size&&complete<size){
+      const a=cursor;cursor+=chunk;await load(a,Math.min(size,cursor))
+    }
+  }
+  async function open(){
+    const cacheId=new URL('./stored-937e2e95622a94f2',location.href).href;
+    let cache;
+    try{
+      cache=await caches.open('christmas-snow-v1');
+      const response=await cache.match(cacheId);
+      if(response){const bytes=await response.arrayBuffer();if(bytes.byteLength===size){data.set(new Uint8Array(bytes));reveal();return}}
+    }catch{}
+    try{
+      cursor=chunk;await load(0,chunk);
+      if(complete!==size)await Promise.all(Array.from({length:6},worker));
+      if(complete!==size)throw Error('incomplete')
+      if(cache)cache.put(cacheId,new Response(data)).catch(()=>{});
+      reveal()
+    }catch{failed=true;fail(retryHint,true)}
+  }
+  open();
 }());
 </script>
 </body></html>
